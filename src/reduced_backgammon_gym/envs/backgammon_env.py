@@ -1,164 +1,150 @@
-import gymnasium as gym
-from gymnasium import error, spaces, utils
-from gymnasium.utils import seeding
-import numpy as np
 import random
+
+import gymnasium as gym
+from gymnasium import spaces
+import numpy as np
 
 from reduced_backgammon_gym.envs.backgammon import Backgammon
 
+
 class BackgammonEnv(gym.Env):
-  metadata = {'render_modes': ['human']}
+    metadata = {"render_modes": ["human"]}
 
-  def __init__(self, max_episodes=10_000):
+    def __init__(self, max_episodes=10_000):
+        self.max_episodes = max_episodes
+        self._rng = random.Random()
+        self.gym = Backgammon(rng=self._rng)
 
-    self.gym = Backgammon(n_spots=7, n_home_positions=2, n_pieces=4, dice_sides=2, max_n_stack=4, double_chance=0.3)
+        observation_nvec = self.gym.get_observation_space() + [2]
+        self.observation_space = spaces.MultiDiscrete(
+            np.asarray(observation_nvec, dtype=np.int64)
+        )
+        self.action_space = spaces.MultiDiscrete(
+            np.asarray(self.gym.get_action_space(), dtype=np.int64)
+        )
 
-    self.max_episodes = max_episodes
-    
-    # OBSERVATION
-    obs_nvec = self.gym.get_observation_space()
-    self.observation_space = spaces.MultiDiscrete(nvec=np.array(obs_nvec, dtype=np.int8))
+        self.current_agent = self.gym.starting_agent
+        self.round_nr = 1
 
-    # ACTION
-    action_nvec = self.gym.get_action_space()
-    self.action_space = spaces.MultiDiscrete(nvec=np.array(action_nvec, dtype=np.int8))
+    def get_actions(self):
+        return self.get_valid_actions()
 
-    # STARTING AGENT
-    self.current_agent = self.gym.starting_agent
+    def get_valid_actions(self):
+        actions = self.gym.get_valid_actions(self.current_agent)
+        return list(dict.fromkeys(move for _, move in actions))
 
-    self.round_nr = 1
+    def get_n_actions(self):
+        return len(self.gym.non_used_dice)
 
-  # Returns all "possible" actions based on the dice roll
-  def get_actions(self):
-    actions = self.gym.alternate_generate_actions(self.current_agent)
-    return list({move for _, move in actions})
+    def step(self, action):
+        source, destination = (int(value) for value in action)
+        move = (source, destination)
+        matching_actions = [
+            candidate
+            for candidate in self.gym.get_valid_actions(self.current_agent)
+            if candidate[1] == move
+        ]
 
-  def get_n_actions(self):
-    return len(self.gym.non_used_dice)
-
-  # Steps through and environment - An agent will be able to step through the environment
-  # Several times before it is the other players turn
-  def step(self, action):
-    """
-      Returns True if the action was "accepted" and executed
-      Returns False if the action was "declined" and not executed
-    """
-
-    src, dst = action
-
-    reward = 0
-
-    terminated = False
-    truncated = False
-
-    winner = None
-
-    executed = False
-
-    all_valid_actions = self.gym.get_valid_actions(self.current_agent)
-    # [(1, (0, 7)), (2, (0, 7)), ..]
-
-    a_actions = [i[1] for i in all_valid_actions]
-    # [(0, 7), (2, 1),]
-    # Sender inn (0, 7)
-
-    idxs = [i for i, x in enumerate(a_actions) if x == action]
-
-    # action = all_actions[idxs[0]]
-    if len(idxs) > 0:
-      action = all_valid_actions[idxs[0]]
-
-
-    if len(idxs) > 0:
-      #print(action)
-      executed = self.gym.alternate_execute_action(self.current_agent, action)
-      if not executed:
+        executed = False
         reward = -1
-    else:
-      reward = -1 
+        if matching_actions:
+            # An oversized bear-off can match several dice; use the smallest legal one.
+            action = min(matching_actions, key=lambda candidate: candidate[0])
+            executed = self.gym.alternate_execute_action(self.current_agent, action)
+            if executed:
+                reward = 0
 
-    current_observation = np.asarray(self.gym.get_current_observation(), dtype=np.int64)
+        terminated = False
+        truncated = False
+        winner = None
+        if self.gym.off[self.current_agent] == self.gym.n_pieces:
+            winner = self.current_agent
+            terminated = True
+            reward = 1
+        elif self.round_nr >= self.max_episodes:
+            truncated = True
 
-    if self.round_nr == self.max_episodes:
-      truncated = True
-    elif self.gym.off[self.current_agent] == self.gym.n_pieces:
-      winner = self.current_agent
-      terminated = True
-      reward = 1
+        info = {
+            "winner": winner,
+            "executed": executed,
+            "current_agent": self.current_agent,
+        }
+        return self.get_current_observation(), reward, terminated, truncated, info
 
-    info = {
-      'winner': winner,
-      'executed': executed,
-      'current_agent': self.current_agent,
-    }
-    return current_observation, reward, terminated, truncated, info
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        if seed is not None:
+            self._rng.seed(seed)
+        self.gym = Backgammon(rng=self._rng)
+        self.current_agent = self.gym.starting_agent
+        self.round_nr = 1
+        return self.get_current_observation(), {"current_agent": self.current_agent}
 
-  def get_valid_actions(self):
-    return self.gym.get_valid_actions(self.current_agent)
+    def change_player_turn(self):
+        self.round_nr += 1
+        self.current_agent = self.gym.get_opponent_color(self.current_agent)
+        self.gym.roll()
 
-  # Resets the environment/gym
-  def reset(self, *, seed=None, options=None):
-    super().reset(seed=seed)
-    if seed is not None:
-      random.seed(seed)
-    self.gym = Backgammon()
-    self.current_agent = self.gym.starting_agent
-    self.round_nr = 1
-    observation = np.asarray(self.gym.get_current_observation(), dtype=np.int64)
-    return observation, {'current_agent': self.current_agent}
+    def get_current_observation(self):
+        observation = self.gym.get_current_observation() + [self.current_agent]
+        return np.asarray(observation, dtype=np.int64)
 
-  # Changes the players turn and increments the round number
-  def change_player_turn(self):
-    self.round_nr += 1
-    self.current_agent = self.gym.white if self.current_agent == self.gym.black else self.gym.black
-    self.gym.roll()
+    def render(self):
+        self.gym.render(self.round_nr)
+        print(
+            f"TURN: {self.gym.colors[self.current_agent]} | "
+            f"DICE LEFT: {self.gym.non_used_dice}"
+        )
+        print()
 
-  def get_current_observation(self):
-    return tuple(self.gym.get_current_observation())
+    def set_starting_state_and_player(self, state, player):
+        """Load a 32-value game state, or a 33-value observation including player."""
+        if player not in (self.gym.white, self.gym.black):
+            raise ValueError("player must be 0 (white) or 1 (black)")
 
-  # Renders the game, only mode is "human"
-  def render(self, mode='human'):
-    self.gym.render(self.round_nr)
-    print()
+        state = [int(value) for value in state]
+        expected_length = self.gym.n_spots + 2 + self.gym.dice_sides
+        if len(state) not in (expected_length, expected_length + 1):
+            raise ValueError(f"state must contain {expected_length} or {expected_length + 1} values")
 
+        board = []
+        for point, value in enumerate(state[:self.gym.n_spots]):
+            if value == 0:
+                count, color = 0, None
+            elif 1 <= value <= self.gym.n_pieces:
+                count, color = value, self.gym.white
+            elif self.gym.n_pieces < value <= self.gym.n_pieces * 2:
+                count, color = value - self.gym.n_pieces, self.gym.black
+            else:
+                raise ValueError(f"invalid point encoding {value} at index {point}")
+            board.append({"spot": point, "count": count, "color": color})
 
-  def set_starting_state_and_player(self, state, player):
-    player_spots = state[:7]
-    bar_count = state[7:9]
-    dice = state[9:]
+        bar_values = state[self.gym.n_spots:self.gym.n_spots + 2]
+        if any(value < 0 or value > self.gym.n_pieces for value in bar_values):
+            raise ValueError("bar counts must be between 0 and 15")
 
-    board = []
+        dice_counts = state[self.gym.n_spots + 2:expected_length]
+        if any(value < 0 or value > 4 for value in dice_counts):
+            raise ValueError("dice counts must be between 0 and 4")
 
-    for i in range(self.gym.n_spots):
-        count = None
-        color = None
-        if player_spots[i] > self.gym.n_pieces:
-            count = player_spots[i] - self.gym.n_pieces
-            color = 1
-        else:
-            count = player_spots[i]
-            color = 0
-        
-        board.append({"count": count, "color": color})
-        self.gym.board[i].update({"count": count, "color": color})
+        bar = {self.gym.white: bar_values[0], self.gym.black: bar_values[1]}
+        off = {}
+        for color in (self.gym.white, self.gym.black):
+            on_board = sum(point["count"] for point in board if point["color"] == color)
+            off[color] = self.gym.n_pieces - on_board - bar[color]
+            if off[color] < 0:
+                raise ValueError("state contains more than 15 pieces for a player")
 
-    self.gym.bar[0] = bar_count[0]
-    self.gym.bar[1] = bar_count[1]
-
-    self.gym.off[0] = self.gym.n_pieces - sum([i["count"] if i["color"] == 0 else 0 for i in board]) - self.gym.bar[0]
-    self.gym.off[1] = self.gym.n_pieces - sum([i["count"] if i["color"] == 1 else 0 for i in board]) - self.gym.bar[1]
-
-    if dice == [1, 0]:
-        self.gym.non_used_dice = [1, 1, 1, 1]
-    elif dice == [1, 1]:
-        self.gym.non_used_dice = [1, 2]
-    else:
-        self.gym.non_used_dice = [2, 2, 2, 2]
-
-    self.current_agent = player
-
-if __name__ == '__main__':
-    bg = BackgammonEnv()
-    bg.render()
-
-    bg.set_starting_state_and_player([1, 0, 5, 5, 2, 6, 0, 1, 0, 1, 0])
+        self.gym.board = board
+        self.gym.bar = bar
+        self.gym.off = off
+        self.gym.non_used_dice = [
+            side
+            for side, count in enumerate(dice_counts, start=1)
+            for _ in range(count)
+        ]
+        self.gym.used_dice = []
+        self.gym.dice = tuple(self.gym.non_used_dice)
+        self.gym.starting_agent = player
+        self.current_agent = player
+        self.round_nr = 1

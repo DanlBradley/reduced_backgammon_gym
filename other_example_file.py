@@ -1,46 +1,34 @@
-import gym
 import random
 
-class RandomAgent:
-    def __init__(self, color):
-        self.color = color
+import gymnasium as gym
 
-    def apply_random_action(self, environment):
-        n_actions = environment.get_n_actions()
-        executed = False
-        actions = environment.get_actions()
-        for _ in actions:
-            action = random.choice(actions)
-            next_observation, reward, done, winner, executed = env.step(action)
-            if executed:
+
+def play_headless_episode(seed=None):
+    """Play one random episode without rendering, returning its winner."""
+    env = gym.make("reduced_backgammon_gym:reducedBackgammonGym-v0")
+    game = env.unwrapped
+    observation, _ = env.reset(seed=seed)
+    rng = random.Random(seed)
+    winner = None
+
+    for _ in range(game.max_episodes):
+        for _ in range(game.get_n_actions()):
+            actions = game.get_valid_actions()
+            if not actions:
                 break
-            else:
-                actions.remove(action)
-        
-        return next_observation, done, winner
+            observation, reward, terminated, truncated, info = env.step(rng.choice(actions))
+            if terminated or truncated:
+                winner = info["winner"]
+                break
 
-if __name__ == '__main__':
-
-    env = gym.make('reduced_backgammon_gym:reducedBackgammonGym-v0')
-    observation = env.reset()
-
-    agents = {env.gym.white: RandomAgent(env.gym.white), env.gym.black: RandomAgent(env.gym.black)}
-
-    agent = agents[env.current_agent]
-
-    for _ in range(env.max_episodes):
-
-        env.render()
-        
-        next_observation, done, winner = agent.apply_random_action(env)
-        observation = next_observation
-        print(observation)
-        if done == True:
-            if winner != None:
-                print("AGENT:", agent.color, "WON")
-                env.render()
+        if terminated or truncated:
             break
+        game.change_player_turn()
+
+    env.close()
+    return winner, observation
 
 
-        
-        env.change_player_turn()
+if __name__ == "__main__":
+    winner, _ = play_headless_episode(seed=42)
+    print(f"Winner: {winner}")
