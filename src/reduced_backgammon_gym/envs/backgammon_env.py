@@ -1,13 +1,13 @@
-import gym
-from gym import error, spaces, utils
-from gym.utils import seeding
+import gymnasium as gym
+from gymnasium import error, spaces, utils
+from gymnasium.utils import seeding
 import numpy as np
 import random
 
 from reduced_backgammon_gym.envs.backgammon import Backgammon
 
 class BackgammonEnv(gym.Env):
-  metadata = {'render.modes': ['human']}
+  metadata = {'render_modes': ['human']}
 
   def __init__(self, max_episodes=10_000):
 
@@ -30,7 +30,8 @@ class BackgammonEnv(gym.Env):
 
   # Returns all "possible" actions based on the dice roll
   def get_actions(self):
-    return self.gym.alternate_generate_actions(self.current_agent)
+    actions = self.gym.alternate_generate_actions(self.current_agent)
+    return list({move for _, move in actions})
 
   def get_n_actions(self):
     return len(self.gym.non_used_dice)
@@ -47,7 +48,8 @@ class BackgammonEnv(gym.Env):
 
     reward = 0
 
-    done = False
+    terminated = False
+    truncated = False
 
     winner = None
 
@@ -75,25 +77,35 @@ class BackgammonEnv(gym.Env):
     else:
       reward = -1 
 
-    current_observation = self.gym.get_current_observation()
+    current_observation = np.asarray(self.gym.get_current_observation(), dtype=np.int64)
 
     if self.round_nr == self.max_episodes:
-      done = True
+      truncated = True
     elif self.gym.off[self.current_agent] == self.gym.n_pieces:
       winner = self.current_agent
-      done = True
+      terminated = True
       reward = 1
 
-    return tuple(current_observation), reward, done, winner, executed
+    info = {
+      'winner': winner,
+      'executed': executed,
+      'current_agent': self.current_agent,
+    }
+    return current_observation, reward, terminated, truncated, info
 
   def get_valid_actions(self):
     return self.gym.get_valid_actions(self.current_agent)
-  
+
   # Resets the environment/gym
-  def reset(self):
+  def reset(self, *, seed=None, options=None):
+    super().reset(seed=seed)
+    if seed is not None:
+      random.seed(seed)
     self.gym = Backgammon()
     self.current_agent = self.gym.starting_agent
-    return tuple(self.gym.get_current_observation()), self.current_agent
+    self.round_nr = 1
+    observation = np.asarray(self.gym.get_current_observation(), dtype=np.int64)
+    return observation, {'current_agent': self.current_agent}
 
   # Changes the players turn and increments the round number
   def change_player_turn(self):

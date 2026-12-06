@@ -1,4 +1,4 @@
-import gym
+import gymnasium as gym
 import random
 
 class RandomAgent:
@@ -11,35 +11,35 @@ class RandomAgent:
 if __name__ == '__main__':
 
     env = gym.make('reduced_backgammon_gym:reducedBackgammonGym-v0')
-    observation = env.reset()
+    observation, info = env.reset()
 
-    agents = {env.gym.white: RandomAgent(env.gym.white), env.gym.black: RandomAgent(env.gym.black)}
+    game = env.unwrapped
+    agents = {game.gym.white: RandomAgent(game.gym.white), game.gym.black: RandomAgent(game.gym.black)}
 
-    agent = agents[env.current_agent]
+    terminated = False
+    truncated = False
 
-    env.render(0)
-    
-    for _ in range(env.max_episodes):
+    for _ in range(game.max_episodes):
+        agent = agents[game.current_agent]
+        game.render()
 
-        env.render()
-        
-        n_actions = env.get_n_actions()
-        
-        for a in range(n_actions):
-            executed = False
-            actions = env.get_actions()
-            for _ in actions:
+        for _ in range(game.get_n_actions()):
+            actions = game.get_actions()
+            while actions:
                 action = agent.choose_random_action(actions)
-                next_observation, reward, done, winner, executed = env.step(action)
-                if executed == True:
+                observation, reward, terminated, truncated, info = env.step(action)
+                if info['executed']:
                     break
-                else:
-                    actions.remove(action)
+                actions.remove(action)
 
-        if done == True:
-            if winner != None:
-                print("AGENT:", agent.color, "WON")
-                env.render()
+            if terminated or truncated:
+                break
+
+        if terminated or truncated:
+            winner = info['winner']
+            if winner is not None:
+                print("AGENT:", agents[winner].color, "WON")
+                game.render()
             break
-        
-        env.change_player_turn()
+
+        game.change_player_turn()
