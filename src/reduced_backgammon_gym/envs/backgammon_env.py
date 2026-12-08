@@ -50,9 +50,9 @@ class BackgammonEnv(gym.Env):
         if matching_actions:
             # An oversized bear-off can match several dice; use the smallest legal one.
             action = min(matching_actions, key=lambda candidate: candidate[0])
-            executed = self.gym.alternate_execute_action(self.current_agent, action)
-            if executed:
-                reward = 0
+            self.gym._apply_action(self.current_agent, action)
+            executed = True
+            reward = 0
 
         terminated = False
         truncated = False
@@ -88,6 +88,51 @@ class BackgammonEnv(gym.Env):
     def get_current_observation(self):
         observation = self.gym.get_current_observation() + [self.current_agent]
         return np.asarray(observation, dtype=np.int64)
+
+    def to_string(self, observation):
+        """Decode an observation into a readable snapshot without changing state."""
+        values = np.asarray(observation)
+        if values.shape != self.observation_space.shape:
+            raise ValueError("observation must contain exactly 33 values")
+        if not self.observation_space.contains(values):
+            raise ValueError("observation contains a value outside its allowed range")
+        values = values.astype(np.int64)
+
+        cells = []
+        white_on_board = 0
+        black_on_board = 0
+        for value in values[:self.gym.n_spots]:
+            if value == 0:
+                cells.append(".")
+            elif value <= self.gym.n_pieces:
+                cells.append(f"W{value}")
+                white_on_board += int(value)
+            else:
+                count = int(value) - self.gym.n_pieces
+                cells.append(f"B{count}")
+                black_on_board += count
+
+        white_bar = int(values[self.gym.n_spots])
+        black_bar = int(values[self.gym.n_spots + 1])
+        dice_counts = values[self.gym.n_spots + 2:self.gym.n_spots + 8]
+        dice = [
+            side
+            for side, count in enumerate(dice_counts, start=1)
+            for _ in range(int(count))
+        ]
+        player = "White" if values[32] == self.gym.white else "Black"
+
+        return "\n".join([
+            f"Turn: {player} ({values[32]})",
+            f"Dice left: {dice}",
+            "Points: " + " ".join(f"{point:>4}" for point in range(self.gym.n_spots)),
+            "Pieces: " + " ".join(f"{cell:>4}" for cell in cells),
+            f"Bar: white={white_bar} black={black_bar}",
+            (
+                f"Off: white={self.gym.n_pieces - white_on_board - white_bar} "
+                f"black={self.gym.n_pieces - black_on_board - black_bar}"
+            ),
+        ])
 
     def render(self):
         self.gym.render(self.round_nr)

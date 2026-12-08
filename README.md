@@ -62,17 +62,44 @@ A step moves one checker. After using the available dice—or when no legal acti
 
 ### Observations
 
-The `MultiDiscrete` observation is a NumPy vector of 33 integers:
+The `MultiDiscrete` observation is a NumPy vector of 33 integers. It is assembled in three stages: the model supplies 24 board values, two bar values, and six dice values; the environment appends the current player and converts the result to a NumPy array.
 
-| Indices | Meaning |
-| --- | --- |
-| `0–23` | Board points: `0` empty, `1–15` white pieces, `16–30` black pieces (`15 + count`) |
-| `24` | Number of white pieces on the bar |
-| `25` | Number of black pieces on the bar |
-| `26–31` | Remaining count of dice showing 1 through 6 |
-| `32` | Current player: `0` white, `1` black |
+#### ASCII index diagram
 
-White moves toward increasing point indices; black moves toward decreasing indices.
+```text
+                              OBSERVATION VECTOR
++--------------------------------------------------------------------------------+
+| BOARD: indexes 0–23                                                            |
+|                                                                                |
+| Index:    0   1   2   3   4   5   6   7   8   9  10  11                       |
+| Point:    0   1   2   3   4   5   6   7   8   9  10  11                       |
+|                                                                                |
+| Index:   12  13  14  15  16  17  18  19  20  21  22  23                       |
+| Point:   12  13  14  15  16  17  18  19  20  21  22  23                       |
+|                                                                                |
+| Every board index uses the same encoding:                                      |
+|   0     = empty                                                                |
+|   1–15  = that many WHITE pieces                                               |
+|   16–30 = that many BLACK pieces, encoded as 15 + piece count                  |
++--------------------------------------------------------------------------------+
+| OTHER STATE: indexes 24–32                                                     |
+|                                                                                |
+| Index:        24       25       26   27   28   29   30   31       32           |
+| Meaning:  white bar  black bar  die 1 die 2 die 3 die 4 die 5 die 6  player   |
+| Values:       0–15      0–15     0–4   0–4   0–4   0–4   0–4   0–4     0–1    |
+|                                   (remaining count of each die face)            |
+| Player: 0 = white, 1 = black                                                   |
++--------------------------------------------------------------------------------+
+```
+
+The board indices correspond directly to point numbers: observation index `0` describes point `0`, index `1` describes point `1`, and so on. White moves toward increasing point indices; black moves toward decreasing indices.
+
+Borne-off pieces are not stored in separate observation entries. They can be inferred because each player always has 15 pieces total:
+
+```text
+white off = 15 - white pieces on board - observation[24]
+black off = 15 - black pieces on board - observation[25]
+```
 
 ### Actions
 

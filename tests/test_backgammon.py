@@ -148,6 +148,24 @@ class BackgammonRuleTests(unittest.TestCase):
         np.testing.assert_array_equal(first, second)
         self.assertEqual(env.round_nr, 1)
 
+    def test_to_string_decodes_observation_without_mutating_it(self):
+        env = BackgammonEnv()
+        observation, _ = env.reset(seed=42)
+        original = observation.copy()
+
+        text = env.to_string(observation)
+
+        self.assertIn("Turn: White (0)", text)
+        self.assertIn("Dice left: [1, 6]", text)
+        self.assertIn("W2", text)
+        self.assertIn("B5", text)
+        self.assertIn("Bar: white=0 black=0", text)
+        self.assertIn("Off: white=0 black=0", text)
+        np.testing.assert_array_equal(observation, original)
+
+        with self.assertRaises(ValueError):
+            env.to_string(observation[:-1])
+
 
 class BackgammonGameTests(unittest.TestCase):
     def test_random_games_finish_with_conserved_pieces(self):
